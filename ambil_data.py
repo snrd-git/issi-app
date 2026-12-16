@@ -57,8 +57,16 @@ def tulis(nama, fungsi, obj):
 def harga(kode):
     tick = ["^JKSE"] + [f"{k}.JK" for k in kode]
     print(f"Mengunduh harga {len(tick)} ticker ({TAHUN} tahun)...")
-    raw = yf.download(tick, period=f"{TAHUN}y", interval="1d", auto_adjust=False,
-                      group_by="ticker", progress=False, threads=True)
+    raw = None
+    for percobaan in range(3):          # Yahoo kadang menolak/membatasi; ulangi dengan jeda
+        raw = yf.download(tick, period=f"{TAHUN}y", interval="1d", auto_adjust=False,
+                          group_by="ticker", progress=False, threads=True)
+        if raw is not None and not raw.empty:
+            break
+        print(f"  unduhan kosong (percobaan {percobaan + 1}/3), tunggu...")
+        time.sleep(30 * (percobaan + 1))
+    if raw is None or raw.empty:
+        sys.exit("GAGAL: Yahoo tidak mengembalikan data harga")
     now = now_wib()
     out, hilang = {}, []
     for t in tick:
@@ -89,6 +97,9 @@ def harga(kode):
         }
     if hilang:
         print("  tanpa data:", " ".join(hilang))
+    # jangan terbitkan data rusak: lebih baik workflow gagal (data lama di Pages tetap utuh)
+    if "IHSG" not in out or len(hilang) > 0.2 * len(tick):
+        sys.exit(f"GAGAL: data tidak lengkap ({len(hilang)} dari {len(tick)} ticker kosong)")
     last = max((pd.Timestamp(v["d0"]) + pd.Timedelta(days=sum(v["dd"]))).strftime("%Y-%m-%d") for v in out.values())
     return out, last
 
@@ -170,6 +181,8 @@ def main():
     if mode != "harga":
         akhir = {k: v["c"][-1] for k, v in prices.items()}
         fund, fx = fundamental(kode, akhir)
+        if len(fund) < 0.5 * len(akhir):
+            sys.exit(f"GAGAL: fundamental hanya {len(fund)}/{len(akhir)} saham (Yahoo membatasi?)")
         tulis("fund.js", "ISSI_FUND", {"updated": stamp, "fx": fx, "s": fund})
     tulis("meta.js", "ISSI_META", {"updated": stamp, "last": last, "n": len(prices) - 1})
     print("Selesai:", stamp, "data terakhir", last)
