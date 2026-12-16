@@ -161,6 +161,9 @@ input[type=date].in{text-align:right}
 p.note{font-size:13px;color:var(--label2);margin:8px 16px}
 #toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%) scale(.96);background:var(--bar);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
   color:var(--label);padding:14px 18px;border-radius:14px;font-size:15px;text-align:center;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;max-width:80vw;z-index:60;box-shadow:0 10px 30px rgba(0,0,0,.15)}
+#sig{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);z-index:60;background:var(--bar);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:1px solid rgba(128,128,128,.3);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.4;display:none}
+#sig.show{display:block}
+#sig b{display:block;margin-bottom:2px}
 #toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
 .kv-mini{font-size:13px;color:var(--label2)}
 </style>
@@ -343,6 +346,9 @@ p.note{font-size:13px;color:var(--label2);margin:8px 16px}
     <button type="submit" class="cell btn" style="width:100%;border:0;background:none">Simpan pengaturan</button>
     <button type="button" class="cell btn" id="setDefault" style="width:100%;border:0;background:none">Kembalikan bawaan</button>
   </div></form>
+  <div class="gh">Notifikasi</div>
+  <div class="group"><label class="cell btn"><span class="lab">Sinyal BELI otomatis (pop-up)</span><input type="checkbox" id="sigOn"></label></div>
+  <div class="gf">Pop-up muncul saat aplikasi dibuka atau data baru masuk, hanya untuk sinyal BELI trading yang baru. Notifikasi sistem (HP) bila diizinkan.</div>
   <div class="gh">Data pribadi</div>
   <div class="group">
     <button class="cell btn" id="bakOut" style="width:100%;border:0;background:none">Unduh cadangan (.json)</button>
@@ -366,6 +372,7 @@ p.note{font-size:13px;color:var(--label2);margin:8px 16px}
   <div class="sheet-body" id="sheetBody"></div>
 </div></div>
 <div id="toast"></div>
+<div id="sig" role="alert"></div>
 <script>
 "use strict";
 /* ================= storage & state ================= */
@@ -446,7 +453,7 @@ async function loadData(manual){
   if(okP){AUTO=decodePrices(window.__P);META.updated=window.__P.updated;META.last=window.__P.last}
   if(okF){FUND=window.__F.s||{};META.fx=window.__F.fx;META.fundUpdated=window.__F.updated}
   window.__P=window.__F=null;
-  mergePrices();renderStatus();renderTab();
+  mergePrices();renderStatus();renderTab();if(okP)setTimeout(sigNotify,0);
   if(manual)toast(okP?`Data ${META.last} dimuat (${META.updated})`:"Data tidak bisa dimuat — periksa folder data/ atau koneksi");
   return okP;
 }
@@ -1016,6 +1023,29 @@ $("#bakIn").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f
 window.addEventListener("online",()=>{renderStatus();checkUpdate()});window.addEventListener("offline",renderStatus);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkUpdate()});
 setInterval(checkUpdate,30*60*1000);
+
+/* ================= sinyal otomatis ================= */
+function sigScan(){
+  const out=[];
+  stockCodes().forEach(k=>["pb","bo"].forEach(st=>{try{if(evalStock(k,st).verdict==="BELI")out.push(k+(st==="pb"?" (pullback)":" (breakout)"))}catch(e){}}));
+  return out;
+}
+function sigNotify(){
+  if(store.get("issi_sig",true)===false||!META.last)return;
+  const seen=store.get("issi_sigseen",{}),prev=seen.last===META.last?seen.list:[];
+  const all=sigScan(),baru=all.filter(x=>!prev.includes(x));
+  store.set("issi_sigseen",{last:META.last,list:all});
+  if(!baru.length)return;
+  const ttl=`Sinyal BELI ${tglID(META.last)}`,body=baru.slice(0,8).join(", ")+(baru.length>8?` +${baru.length-8} lagi`:"");
+  const el=$("#sig");el.innerHTML=`<b>${esc(ttl)}</b>${esc(body)}`;el.classList.add("show");
+  clearTimeout(sigNotify._t);sigNotify._t=setTimeout(()=>el.classList.remove("show"),12000);
+  try{if("Notification" in window&&Notification.permission==="granted"&&navigator.serviceWorker)
+    navigator.serviceWorker.ready.then(r=>r.showNotification(ttl,{body,icon:"icon-192.png",tag:"issi-sinyal"}))}catch(e){}
+}
+$("#sig").onclick=()=>$("#sig").classList.remove("show");
+$("#sigOn").checked=store.get("issi_sig",true)!==false;
+$("#sigOn").onchange=e=>{store.set("issi_sig",e.target.checked);
+  if(e.target.checked&&"Notification" in window&&Notification.permission==="default")Notification.requestPermission()};
 
 /* ================= start ================= */
 $$("#stratSeg button").forEach(x=>x.classList.toggle("on",x.dataset.s===STRAT));
